@@ -1,4 +1,3 @@
-import base64
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -7,9 +6,9 @@ import requests
 from tqdm import tqdm
 
 from pumpkin import cli
+from pumpkin.betterleaks import BetterleaksError, Secret
 from pumpkin.bundles import SeenBundles
 from pumpkin.settings import settings
-from pumpkin.titus import Secret, TitusError
 
 
 class TestParseArguments:
@@ -74,8 +73,10 @@ class TestParseArguments:
 
 
 @pytest.fixture
-def titus_found(monkeypatch):
-    monkeypatch.setattr(cli, "get_installation_path", lambda: "/bin/titus")
+def betterleaks_found(monkeypatch):
+    monkeypatch.setattr(
+        cli, "get_installation_path", lambda: "/bin/betterleaks"
+    )
 
 
 @pytest.fixture
@@ -206,18 +207,18 @@ class TestCrawl:
 
     def test_error_propagates(self):
         def work(item):
-            raise TitusError("boom")
+            raise BetterleaksError("boom")
 
         with (
             ThreadPoolExecutor(max_workers=2) as executor,
-            pytest.raises(TitusError, match="boom"),
+            pytest.raises(BetterleaksError, match="boom"),
         ):
             cli.crawl(executor, ["a"], work)
 
 
 class TestFormatSecret:
     def test_includes_domain_rule_and_matches(self):
-        secret = Secret(rule="AWS Key", matches=["YWJj", "ZGVm"])
+        secret = Secret(rule="AWS Key", matches=["abc", "def"])
 
         line = cli.format_secret("example.com", secret)
 
@@ -227,9 +228,7 @@ class TestFormatSecret:
 
     def test_truncates_matches(self, monkeypatch):
         monkeypatch.setattr(settings, "output_limit", 50)
-        secret = Secret(
-            rule="rule", matches=[base64.b64encode(b"x" * 400).decode()]
-        )
+        secret = Secret(rule="rule", matches=["x" * 400])
 
         line = cli.format_secret("example.com", secret)
 
@@ -252,7 +251,9 @@ class TestMain:
     def test_missing_binary_exits_before_lookup(
         self, monkeypatch, requests_mock
     ):
-        monkeypatch.setattr(settings, "titus_binary", "no-such-titus-binary")
+        monkeypatch.setattr(
+            settings, "betterleaks_binary", "no-such-betterleaks-binary"
+        )
 
         with pytest.raises(SystemExit, match="not found"):
             cli.main(["-u", "example.com"])
@@ -260,7 +261,7 @@ class TestMain:
         assert requests_mock.call_count == 0
 
     def test_timeout_overrides_setting(
-        self, monkeypatch, titus_found, scanned
+        self, monkeypatch, betterleaks_found, scanned
     ):
         monkeypatch.setattr(settings, "timeout", 2.5)
 
@@ -268,14 +269,31 @@ class TestMain:
 
         assert settings.timeout == 9
 
-    def test_headers_override_setting(self, monkeypatch, titus_found, scanned):
+    def test_headers_override_setting(
+        self, monkeypatch, betterleaks_found, scanned
+    ):
         monkeypatch.setattr(settings, "headers", {})
 
         cli.main(["-u", "example.com", "-H", "X-Test: 1", "--no-subdomains"])
 
         assert settings.headers == {"X-Test": "1"}
 
-    def test_download_threads_passed_to_scan(self, monkeypatch, titus_found):
+    def test_confidence_overrides_setting(
+        self, monkeypatch, betterleaks_found, scanned
+    ):
+        monkeypatch.setattr(settings, "betterleaks_confidence", None)
+
+        cli.main(["-u", "example.com", "-C", "medium", "--no-subdomains"])
+
+        assert settings.betterleaks_confidence == "medium"
+
+    def test_invalid_confidence_rejected(self):
+        with pytest.raises(SystemExit):
+            cli.main(["-u", "example.com", "-C", "bogus"])
+
+    def test_download_threads_passed_to_scan(
+        self, monkeypatch, betterleaks_found
+    ):
         received = []
         monkeypatch.setattr(
             cli,
@@ -289,12 +307,14 @@ class TestMain:
 
         assert received == [8]
 
-    def test_scans_given_domain(self, titus_found, scanned):
+    def test_scans_given_domain(self, betterleaks_found, scanned):
         cli.main(["--url", "https://Example.com/path", "--no-subdomains"])
 
         assert scanned == ["example.com"]
 
-    def test_scans_every_subdomain(self, titus_found, scanned, requests_mock):
+    def test_scans_every_subdomain(
+        self, betterleaks_found, scanned, requests_mock
+    ):
         requests_mock.post(
             settings.subdomains_api_url,
             json={"domains": [{"domain": "a.example.com"}]},
@@ -304,24 +324,24 @@ class TestMain:
 
         assert scanned == ["a.example.com"]
 
-    def test_titus_error_exits(self, monkeypatch, titus_found):
+    def test_betterleaks_error_exits(self, monkeypatch, betterleaks_found):
         def fail(domain, **_):
-            raise TitusError("titus exploded")
+            raise BetterleaksError("betterleaks exploded")
 
         monkeypatch.setattr(cli, "scan_domain", fail)
 
-        with pytest.raises(SystemExit, match="titus exploded"):
+        with pytest.raises(SystemExit, match="betterleaks exploded"):
             cli.main(["-u", "example.com", "--no-subdomains"])
 
     def test_prints_secrets(
-        self, monkeypatch, titus_found, requests_mock, capsys
+        self, monkeypatch, betterleaks_found, requests_mock, capsys
     ):
         requests_mock.get("https://example.com/", exc=requests.ConnectionError)
         requests_mock.get("http://example.com/", exc=requests.ConnectionError)
         monkeypatch.setattr(
             cli,
             "get_secrets",
-            lambda path: [Secret(rule="AWS Key", matches=["YWJj"])],
+            lambda path: [Secret(rule="AWS Key", matches=["abc"])],
         )
 
         cli.main(["-u", "example.com", "--no-subdomains"])

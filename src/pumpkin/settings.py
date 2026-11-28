@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,9 +16,9 @@ class Settings(BaseSettings):
     headers: dict[str, str] = {}
     subdomains_api_url: str = "https://ip.thc.org/api/v1/lookup/subdomains"
     subdomains_page_size: int = 100
-    titus_binary: str = "titus"
-    titus_timeout: float = 300.0
-    titus_include_noisy: bool = True
+    betterleaks_binary: str = "betterleaks"
+    betterleaks_timeout: float = 300.0
+    betterleaks_confidence: Literal["low", "medium", "high"] | None = None
     output_limit: int = 300
     download_chunk_size: int = 65536
 

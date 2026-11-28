@@ -13,6 +13,12 @@ from urllib.parse import urlsplit
 from termcolor import colored
 from tqdm import tqdm
 
+from pumpkin.betterleaks import (
+    BetterleaksError,
+    Secret,
+    get_installation_path,
+    get_secrets,
+)
 from pumpkin.bundles import (
     SeenBundles,
     create_session,
@@ -24,12 +30,6 @@ from pumpkin.subdomains import (
     SubdomainLookupError,
     get_bundle_subdomains,
     get_subdomains,
-)
-from pumpkin.titus import (
-    Secret,
-    TitusError,
-    get_installation_path,
-    get_secrets,
 )
 
 
@@ -93,10 +93,11 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="extra 'Name: value' header sent to targets, repeatable",
     )
     parser.add_argument(
-        "-r",
-        "--reduce-noise",
-        action=argparse.BooleanOptionalAction,
-        help="enable noisey titus detection rules",
+        "-C",
+        "--confidence",
+        choices=["low", "medium", "high"],
+        help="minimum betterleaks confidence to report, medium drops "
+        "generic rules",
     )
     parser.add_argument(
         "-s",
@@ -218,12 +219,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     if arguments.headers is not None:
         settings.headers = dict(arguments.headers)
 
-    if arguments.reduce_noise is not None:
-        settings.titus_include_noisy = not arguments.reduce_noise
+    if arguments.confidence is not None:
+        settings.betterleaks_confidence = arguments.confidence
 
     try:
         get_installation_path()
-    except TitusError as error:
+    except BetterleaksError as error:
         raise SystemExit(str(error)) from error
 
     domains = get_domains(arguments.domain, arguments.subdomains)
@@ -246,7 +247,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                     seen=seen,
                 ),
             )
-        except TitusError as error:
+        except BetterleaksError as error:
             raise SystemExit(str(error)) from error
 
         status.set_description_str(
