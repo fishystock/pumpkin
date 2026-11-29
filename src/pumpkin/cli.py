@@ -1,9 +1,11 @@
 import argparse
 import tempfile
+from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import (
     FIRST_COMPLETED,
     Executor,
+    Future,
     ThreadPoolExecutor,
     wait,
 )
@@ -141,19 +143,29 @@ def crawl(
     executor: Executor,
     items: Iterable[str],
     work: Callable[[str], set[str]],
+    limit: int,
 ) -> None:
-    initial = list(items)
-    seen = set(initial)
-    pending = {executor.submit(work, item) for item in initial}
+    source = iter(items)
+    queue: deque[str] = deque()
+    seen: set[str] = set()
+    pending: set[Future[set[str]]] = set()
 
     try:
-        while pending:
+        while True:
+            while len(pending) < limit and (
+                item := queue.popleft() if queue else next(source, None)
+            ):
+                if item not in seen:
+                    seen.add(item)
+                    pending.add(executor.submit(work, item))
+
+            if not pending:
+                return
+
             done, pending = wait(pending, return_when=FIRST_COMPLETED)
 
             for future in done:
-                for item in future.result() - seen:
-                    seen.add(item)
-                    pending.add(executor.submit(work, item))
+                queue.extend(future.result() - seen)
     except BaseException:
         executor.shutdown(wait=True, cancel_futures=True)
         raise
@@ -186,6 +198,7 @@ def scan_domain(
                     directory=directory,
                     seen=seen,
                 ),
+                download_threads,
             )
 
         for secret in get_secrets(directory):
@@ -195,16 +208,6 @@ def scan_domain(
             return set()
 
         return get_bundle_subdomains(directory, root)
-
-
-def get_domains(domain: str, subdomains: bool) -> list[str]:
-    if not subdomains:
-        return [domain]
-
-    try:
-        return list(get_subdomains(domain))
-    except SubdomainLookupError as error:
-        raise SystemExit(str(error)) from error
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -227,7 +230,6 @@ def main(argv: Sequence[str] | None = None) -> None:
     except BetterleaksError as error:
         raise SystemExit(str(error)) from error
 
-    domains = get_domains(arguments.domain, arguments.subdomains)
     seen = SeenBundles()
 
     with (
@@ -237,7 +239,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         try:
             crawl(
                 executor,
-                domains,
+                get_subdomains(arguments.domain)
+                if arguments.subdomains
+                else [arguments.domain],
                 partial(
                     scan_domain,
                     root=arguments.domain,
@@ -246,8 +250,9 @@ def main(argv: Sequence[str] | None = None) -> None:
                     download_threads=arguments.download_threads,
                     seen=seen,
                 ),
+                arguments.threads,
             )
-        except BetterleaksError as error:
+        except (BetterleaksError, SubdomainLookupError) as error:
             raise SystemExit(str(error)) from error
 
         status.set_description_str(

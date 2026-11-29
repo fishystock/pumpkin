@@ -197,13 +197,34 @@ class TestCrawl:
             return discoveries.get(item, set())
 
         with ThreadPoolExecutor(max_workers=2) as executor:
-            cli.crawl(executor, iter(["a"]), work)
+            cli.crawl(executor, iter(["a"]), work, 2)
 
         assert sorted(calls) == ["a", "b", "c", "d"]
 
+    def test_pulls_items_only_as_workers_free_up(self):
+        pulled = []
+
+        def source():
+            for item in ["a", "b", "c", "d"]:
+                pulled.append(item)
+
+                yield item
+
+        started = []
+
+        def work(item):
+            started.append(len(pulled))
+
+            return set()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            cli.crawl(executor, source(), work, 1)
+
+        assert started == [1, 2, 3, 4]
+
     def test_empty(self):
         with ThreadPoolExecutor(max_workers=2) as executor:
-            cli.crawl(executor, [], lambda item: {item})
+            cli.crawl(executor, [], lambda item: {item}, 2)
 
     def test_error_propagates(self):
         def work(item):
@@ -213,7 +234,7 @@ class TestCrawl:
             ThreadPoolExecutor(max_workers=2) as executor,
             pytest.raises(BetterleaksError, match="boom"),
         ):
-            cli.crawl(executor, ["a"], work)
+            cli.crawl(executor, ["a"], work, 2)
 
 
 class TestFormatSecret:
@@ -233,18 +254,6 @@ class TestFormatSecret:
         line = cli.format_secret("example.com", secret)
 
         assert line.endswith(" " + "x" * settings.output_limit)
-
-
-class TestGetDomains:
-    def test_without_subdomains_makes_no_lookup(self, requests_mock):
-        assert cli.get_domains("example.com", False) == ["example.com"]
-        assert requests_mock.call_count == 0
-
-    def test_lookup_failure_exits(self, requests_mock):
-        requests_mock.post(settings.subdomains_api_url, status_code=500)
-
-        with pytest.raises(SystemExit, match="lookup failed"):
-            cli.get_domains("example.com", True)
 
 
 class TestMain:
@@ -332,6 +341,14 @@ class TestMain:
 
         with pytest.raises(SystemExit, match="betterleaks exploded"):
             cli.main(["-u", "example.com", "--no-subdomains"])
+
+    def test_lookup_failure_exits(
+        self, betterleaks_found, scanned, requests_mock
+    ):
+        requests_mock.post(settings.subdomains_api_url, status_code=429)
+
+        with pytest.raises(SystemExit, match="lookup failed"):
+            cli.main(["-u", "example.com"])
 
     def test_prints_secrets(
         self, monkeypatch, betterleaks_found, requests_mock, capsys
