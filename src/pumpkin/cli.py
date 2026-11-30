@@ -82,11 +82,6 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="request timeout in seconds",
     )
     parser.add_argument(
-        "-a",
-        "--user-agent",
-        help="user agent header sent with every request",
-    )
-    parser.add_argument(
         "-H",
         "--header",
         dest="headers",
@@ -215,9 +210,6 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     if arguments.timeout is not None:
         settings.timeout = arguments.timeout
-
-    if arguments.user_agent is not None:
-        settings.user_agent = arguments.user_agent
 
     if arguments.headers is not None:
         settings.headers = dict(arguments.headers)
