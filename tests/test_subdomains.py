@@ -100,20 +100,6 @@ class TestGetSubdomains:
         ]
         assert states == ["", "one", "two"]
 
-    def test_deduplicates_across_pages(self, requests_mock):
-        requests_mock.post(
-            API_URL,
-            [
-                {"json": page(["a.example.com", "a.example.com"], "one")},
-                {"json": page(["a.example.com", "b.example.com"])},
-            ],
-        )
-
-        assert list(get_subdomains("example.com")) == [
-            "a.example.com",
-            "b.example.com",
-        ]
-
     def test_stops_on_repeated_state(self, requests_mock):
         requests_mock.post(
             API_URL,

@@ -238,18 +238,18 @@ class TestCrawl:
 
 
 class TestFormatSecret:
-    def test_includes_domain_rule_and_matches(self):
-        secret = Secret(rule="AWS Key", matches=["abc", "def"])
+    def test_includes_domain_rule_and_secret(self):
+        secret = Secret(rule="AWS Key", secret="abc")
 
         line = cli.format_secret("example.com", secret)
 
         assert "example.com" in line
         assert "AWS Key" in line
-        assert line.endswith(" abc, def")
+        assert line.endswith(" abc")
 
-    def test_truncates_matches(self, monkeypatch):
+    def test_truncates_secret(self, monkeypatch):
         monkeypatch.setattr(settings, "output_limit", 50)
-        secret = Secret(rule="rule", matches=["x" * 400])
+        secret = Secret(rule="rule", secret="x" * 400)
 
         line = cli.format_secret("example.com", secret)
 
@@ -358,7 +358,7 @@ class TestMain:
         monkeypatch.setattr(
             cli,
             "get_secrets",
-            lambda path: [Secret(rule="AWS Key", matches=["abc"])],
+            lambda path: [Secret(rule="AWS Key", secret="abc")],
         )
 
         cli.main(["-u", "example.com", "--no-subdomains"])

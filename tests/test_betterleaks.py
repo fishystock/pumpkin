@@ -53,9 +53,9 @@ class TestParseSecrets:
         stdout = output(finding("slack", "xoxb-1"), finding("aws", "a"))
         secrets = parse_secrets(stdout)
 
-        assert [(i.rule, i.matches) for i in secrets] == [
-            ("slack", ["xoxb-1"]),
-            ("aws", ["a"]),
+        assert [(i.rule, i.secret) for i in secrets] == [
+            ("slack", "xoxb-1"),
+            ("aws", "a"),
         ]
 
     def test_empty(self):
@@ -83,7 +83,7 @@ class TestGetSecrets:
     def test_returns_secrets(self, run):
         run.return_value = completed(output(finding("Rule", "x")))
 
-        assert [i.matches for i in get_secrets("/scan")] == [["x"]]
+        assert [i.secret for i in get_secrets("/scan")] == ["x"]
 
     def test_sends_expected_command(self, run, which, monkeypatch):
         monkeypatch.setattr(
@@ -115,7 +115,7 @@ class TestGetSecrets:
     def test_exit_one_with_report_is_findings(self, run):
         run.return_value = completed(output(finding("r", "x")), 1)
 
-        assert [i.matches for i in get_secrets("/scan")] == [["x"]]
+        assert [i.secret for i in get_secrets("/scan")] == ["x"]
 
     def test_confidence_flag_added_when_set(self, run, monkeypatch):
         monkeypatch.setattr(settings, "betterleaks_confidence", "medium")

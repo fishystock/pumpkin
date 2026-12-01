@@ -126,11 +126,9 @@ def label(text: str, background: str) -> str:
 
 
 def format_secret(domain: str, secret: Secret) -> str:
-    content = ", ".join(secret.matches)
-
     return (
         f"{label(domain, 'on_yellow')}{label(secret.rule, 'on_green')}"
-        f" {content[: settings.output_limit]}"
+        f" {secret.secret[: settings.output_limit]}"
     )
 
 

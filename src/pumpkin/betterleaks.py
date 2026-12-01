@@ -1,9 +1,8 @@
 import json
 import shutil
 import subprocess
-from typing import Any
 
-from pydantic import BaseModel, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pumpkin.settings import settings
 
@@ -13,16 +12,10 @@ class BetterleaksError(Exception):
 
 
 class Secret(BaseModel):
-    rule: str
-    matches: list[str]
+    model_config = ConfigDict(validate_by_name=True)
 
-    @model_validator(mode="before")
-    @classmethod
-    def flatten(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or "RuleID" not in data:
-            return data
-
-        return {"rule": data["RuleID"], "matches": [data["Secret"]]}
+    rule: str = Field(validation_alias="RuleID")
+    secret: str = Field(validation_alias="Secret")
 
 
 def get_installation_path() -> str:
@@ -37,7 +30,7 @@ def get_installation_path() -> str:
 def parse_secrets(output: bytes) -> list[Secret]:
     try:
         return [Secret.model_validate(i) for i in json.loads(output) or []]
-    except (ValueError, TypeError, KeyError, ValidationError) as error:
+    except (ValueError, TypeError, ValidationError) as error:
         raise BetterleaksError(
             f"unexpected betterleaks output: {error}"
         ) from error

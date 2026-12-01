@@ -1,11 +1,12 @@
-import mmap
 import os
 import re
 from collections.abc import Buffer, Iterator
+from functools import partial
 
 import requests
 from pydantic import BaseModel
 
+from pumpkin.bundles import search_file
 from pumpkin.settings import settings
 
 
@@ -49,23 +50,17 @@ def fetch_page(
 
 
 def get_subdomains(domain: str) -> Iterator[str]:
-    seen_domains: set[str] = set()
-    seen_states: set[str] = {""}
-    state = ""
+    seen_states: set[str] = set()
+    state: str | None = ""
 
     with requests.Session() as session:
-        while True:
+        while state is not None and state not in seen_states:
+            seen_states.add(state)
             page = fetch_page(session, domain, state)
 
             for record in page.domains:
-                if record.domain not in seen_domains:
-                    seen_domains.add(record.domain)
-                    yield record.domain
+                yield record.domain
 
-            if not page.next_page_state or page.next_page_state in seen_states:
-                return
-
-            seen_states.add(page.next_page_state)
             state = page.next_page_state
 
 
@@ -81,16 +76,10 @@ def find_subdomains(data: Buffer, domain: str) -> set[str]:
 
 
 def get_bundle_subdomains(directory: str, domain: str) -> set[str]:
+    search = partial(find_subdomains, domain=domain)
     subdomains: set[str] = set()
 
     for entry in os.scandir(directory):
-        if not entry.stat().st_size:
-            continue
-
-        with (
-            open(entry.path, "rb") as file,
-            mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data,
-        ):
-            subdomains |= find_subdomains(data, domain)
+        subdomains |= search_file(entry.path, search)
 
     return subdomains

@@ -4,7 +4,7 @@ import os
 import re
 import tempfile
 import warnings
-from collections.abc import Buffer, Iterator
+from collections.abc import Buffer, Callable, Iterator
 from threading import Lock
 from urllib.parse import SplitResult, urljoin, urlsplit
 
@@ -148,7 +148,7 @@ def find_bundle_references(data: Buffer) -> set[str]:
     }
 
 
-def get_bundle_links(path: str, url: str, domain: str) -> set[str]:
+def search_file(path: str, search: Callable[[Buffer], set[str]]) -> set[str]:
     if not os.path.getsize(path):
         return set()
 
@@ -156,11 +156,13 @@ def get_bundle_links(path: str, url: str, domain: str) -> set[str]:
         open(path, "rb") as file,
         mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data,
     ):
-        references = find_bundle_references(data)
+        return search(data)
 
+
+def get_bundle_links(path: str, url: str, domain: str) -> set[str]:
     links: set[str] = set()
 
-    for reference in references:
+    for reference in search_file(path, find_bundle_references):
         for base in (url, urljoin(url, "/")):
             link = resolve_link(base, reference, domain)
 
